@@ -25,6 +25,8 @@ export interface PlayerSetup {
 export interface GameSetup {
   players: PlayerSetup[];
   sharedTimers: string[];
+  /** GOA2 mode: Players are picked by tapping their Tile instead of swiping through the Turn order. */
+  goa2?: boolean;
 }
 
 export interface PlayerTimes extends PlayerSetup {
@@ -43,7 +45,9 @@ export interface SharedTimerSnapshot extends SharedTimerTimes {
 }
 
 export interface GameState {
-  /** Players in the Game, in Turn order. */
+  /** GOA2 mode (see GameSetup); missing in Games saved before it existed. */
+  goa2?: boolean;
+  /** Players in the Game, in Turn order (in GOA2 mode, the Tile order). */
   players: PlayerTimes[];
   /** Players removed by a Change order, keeping their time and Turns. */
   leftPlayers: PlayerTimes[];
@@ -75,6 +79,10 @@ export interface Snapshot {
   sharedTimers: SharedTimerSnapshot[];
   /** Index of the Shared timer in play (running, or paused while state is "paused"), or null. */
   sharedTimerInPlay: number | null;
+  /** Index of the Current player in `players`. */
+  currentIndex: number;
+  /** Whether the Current player's Turn is the last one that ran and still goes on (false before the first Turn and during or after a Shared timer). */
+  currentHasTurn: boolean;
   /** Time in the Current player's ongoing Turn (0 if they have none). */
   currentTurnMs: number;
   swipingMs: number;
@@ -171,6 +179,7 @@ export function createGame(setup: GameSetup, now: number): GameState {
   const problem = setupProblem(setup);
   if (problem) throw new Error(`Invalid Game setup: ${problem}`);
   return {
+    goa2: setup.goa2 === true,
     players: setup.players.map(({ name, color }) => ({ name, color, timeMs: 0, turns: 0 })),
     leftPlayers: [],
     sharedTimers: setup.sharedTimers.map((name) => ({ name, timeMs: 0 })),
@@ -282,6 +291,39 @@ export function pressSharedTimer(game: GameState, index: number, now: number): G
   };
 }
 
+/**
+ * Tap a Player's Tile (GOA2 mode). Tapping the Player whose Turn is going
+ * on pauses it, and tapping them again while paused resumes it. Tapping
+ * anyone else, or anyone during or after a Shared timer, stops whatever
+ * runs and starts that Player's clock at once, with no Activation delay,
+ * as a new Turn.
+ */
+export function selectPlayer(game: GameState, index: number, now: number): GameState {
+  const settled = credit(game, now);
+  const ownTurn =
+    settled.sharedTimerInPlay === null && settled.currentIndex === index && settled.turnPlayerIndex === index;
+  if (ownTurn && settled.mode === "running") return pause(settled, now);
+  if (ownTurn && settled.mode === "paused") return startClock(settled);
+  return startClock({ ...stopSharedTimer(settled), handoverAt: null, currentIndex: index });
+}
+
+/**
+ * Swap two Players' places in the Turn order (GOA2 mode: two Tiles swap
+ * places). Nothing else changes: what runs keeps running, for the same
+ * Player.
+ */
+export function swapPlayers(game: GameState, a: number, b: number): GameState {
+  const count = game.players.length;
+  if (a === b || a < 0 || b < 0 || a >= count || b >= count) return game;
+  const moved = (i: number) => (i === a ? b : i === b ? a : i);
+  return {
+    ...game,
+    players: game.players.map((_, i) => game.players[moved(i)]),
+    currentIndex: moved(game.currentIndex),
+    turnPlayerIndex: game.turnPlayerIndex === null ? null : moved(game.turnPlayerIndex),
+  };
+}
+
 export function snapshot(game: GameState, now: number): Snapshot {
   const settled = credit(game, now);
   const playerAt = (offset: number) => settled.players[turnOrderIndex(settled, offset)];
@@ -297,6 +339,8 @@ export function snapshot(game: GameState, now: number): Snapshot {
       stretchMs: i === settled.sharedTimerInPlay ? settled.stretchMs : 0,
     })),
     sharedTimerInPlay: settled.sharedTimerInPlay,
+    currentIndex: settled.currentIndex,
+    currentHasTurn: settled.turnPlayerIndex === settled.currentIndex,
     currentTurnMs: settled.turnPlayerIndex === settled.currentIndex ? settled.turnMs : 0,
     swipingMs: settled.swipingMs,
     pausedMs: settled.pausedMs,
@@ -321,6 +365,7 @@ export function endGame(game: GameState, now: number): Summary {
     setup: {
       players: settled.players.map(({ name, color }) => ({ name, color })),
       sharedTimers: settled.sharedTimers.map((t) => t.name),
+      goa2: settled.goa2 === true,
     },
   };
 }

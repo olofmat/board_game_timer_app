@@ -5,6 +5,7 @@ import {
   MAX_SHARED_TIMERS,
   setupProblem,
 } from "../game/engine";
+import { loadGoa2, saveGoa2 } from "../storage/preferences";
 import { savedSharedTimerNames } from "../storage/savedNames";
 import { el } from "./dom";
 import { namePicker } from "./namePicker";
@@ -16,7 +17,8 @@ import { PROBLEM_HINTS } from "./setupHints";
  * unless "save" is ticked), give each a Color, drag to set the starting
  * Turn order, add 0–4 Shared timers the same way, then Start. Game rules
  * (1–10 Players, unique Colors, at most 4 Shared timers) come from the
- * engine's setup check.
+ * engine's setup check. GOA2 mode (tap Tiles instead of swiping) starts
+ * as last chosen, or as in the Game being played again.
  */
 export function mountSetupScreen(
   root: HTMLElement,
@@ -26,7 +28,8 @@ export function mountSetupScreen(
 ) {
   let sharedTimers: string[] = [...initial.sharedTimers];
   const playerEditor = playerListEditor(initial.players, render);
-  const setup = (): GameSetup => ({ players: playerEditor.players(), sharedTimers });
+  let goa2 = initial.goa2 ?? loadGoa2();
+  const setup = (): GameSetup => ({ players: playerEditor.players(), sharedTimers, goa2 });
 
   const screen = el("main", "setup-screen");
   const header = el("header", "setup-header");
@@ -47,12 +50,22 @@ export function mountSetupScreen(
     },
   });
 
+  const goa2Label = el("label", "settings-toggle");
+  const goa2Box = el("input");
+  goa2Box.type = "checkbox";
+  goa2Box.checked = goa2;
+  goa2Box.addEventListener("change", () => {
+    goa2 = goa2Box.checked;
+    saveGoa2(goa2);
+  });
+  goa2Label.append(goa2Box, " GOA2 mode: tap Players instead of swiping");
+
   const footer = el("footer", "setup-footer");
   const hint = el("p", "setup-hint");
   const start = el("button", "primary-button", "Start");
   footer.append(hint, start);
 
-  screen.append(header, ...playerEditor.elements, sharedTimersHeading, sharedTimerList, ...sharedTimerPicker.elements, footer);
+  screen.append(header, ...playerEditor.elements, sharedTimersHeading, sharedTimerList, ...sharedTimerPicker.elements, goa2Label, footer);
   root.replaceChildren(screen);
 
   start.addEventListener("click", () => {

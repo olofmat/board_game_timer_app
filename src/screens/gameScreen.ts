@@ -6,9 +6,12 @@ import {
   pause,
   pressSharedTimer,
   resume,
+  selectPlayer,
   type SharedTimerSnapshot,
+  type Snapshot,
   snapshot,
   type Summary,
+  swapPlayers,
   swipe,
   type SwipeDirection,
   tap,
@@ -16,8 +19,10 @@ import {
 import { keepScreenAwake } from "../platform/wakeLock";
 import { loadShowTimes, saveShowTimes } from "../storage/preferences";
 import { changeOrderPanel } from "./changeOrderPanel";
+import { clockIcon } from "./clockIcon";
 import { el } from "./dom";
 import { formatTotalAndPart } from "./format";
+import { playerGrid } from "./playerGrid";
 
 /** Minimum horizontal travel (px) for a gesture to count as a swipe. */
 const SWIPE_MIN_PX = 50;
@@ -52,32 +57,6 @@ function classify(dx: number, dy: number, xFraction: number): Gesture {
   return { kind: "tap" };
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-
-/**
- * The clock symbol marking what is gaining time right now. An inline SVG
- * (not an emoji) so it looks the same on every phone; it is drawn in
- * `currentColor` and is decorative, hidden from screen readers.
- */
-function clockIcon(): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "clock-icon");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2.5");
-  svg.setAttribute("stroke-linecap", "round");
-  const face = document.createElementNS(SVG_NS, "circle");
-  face.setAttribute("cx", "12");
-  face.setAttribute("cy", "12");
-  face.setAttribute("r", "9.5");
-  const hands = document.createElementNS(SVG_NS, "path");
-  hands.setAttribute("d", "M12 6.5V12l3.5 2.5");
-  svg.append(face, hands);
-  return svg;
-}
-
 /**
  * Show times text for a Shared timer button: total and current stretch
  * with 1–2 buttons (the stretch only while it is in play), total alone
@@ -93,7 +72,8 @@ function sharedTimerTimes(timer: SharedTimerSnapshot, inPlay: boolean, buttonCou
 /**
  * The Game screen: renders engine snapshots and turns gestures in the
  * Player area, Shared timer presses and bottom-bar actions into engine
- * commands. Holds no game rules.
+ * commands. In GOA2 mode the Player area is a grid of Tiles instead, and
+ * Change order is left out. Holds no game rules.
  */
 export function mountGameScreen(
   root: HTMLElement,
@@ -115,6 +95,13 @@ export function mountGameScreen(
     render();
   }
   let showTimes = loadShowTimes();
+  const goa2 = game.goa2 === true;
+  const grid = goa2
+    ? playerGrid(game.players.length, {
+        onTap: (index) => applyCommand(selectPlayer(game, index, clock())),
+        onSwap: (a, b) => applyCommand(swapPlayers(game, a, b)),
+      })
+    : null;
 
   const area = el("div", "player-area");
   const previous = el("div", "neighbour neighbour--previous");
@@ -163,7 +150,8 @@ export function mountGameScreen(
     stop();
     handlers.onEnd(endGame(game, now));
   });
-  bottomBar.append(changeOrderButton, settingsButton, endButton);
+  if (!goa2) bottomBar.append(changeOrderButton);
+  bottomBar.append(settingsButton, endButton);
 
   // Change order: opening it pauses the Game; Done applies the new Turn order, which leaves the Game paused.
   changeOrderButton.addEventListener("click", () => {
@@ -215,7 +203,7 @@ export function mountGameScreen(
 
   const screen = el("div", "game-screen");
   if (sharedTimerButtons.length > 0) screen.append(sharedTimerBar);
-  screen.append(area, bottomBar, settings);
+  screen.append(grid ? grid.element : area, bottomBar, settings);
   root.replaceChildren(screen);
 
   let start: { id: number; x: number; y: number } | null = null;
@@ -238,6 +226,13 @@ export function mountGameScreen(
 
   function render() {
     const snap = snapshot(game, clock());
+    pauseButton.textContent = snap.state === "paused" ? "Resume" : "Pause";
+    renderSharedTimers(snap);
+    if (grid) grid.render(snap, showTimes);
+    else renderPlayerArea(snap);
+  }
+
+  function renderPlayerArea(snap: Snapshot) {
     const color = colorStyle(snap.currentPlayer.color);
     area.style.setProperty("--player-fill", color.fill);
     area.style.setProperty("--player-text", color.text);
@@ -251,6 +246,9 @@ export function mountGameScreen(
     playerTimes.hidden = !showTimes;
     const times = formatTotalAndPart(snap.currentPlayer.timeMs, snap.currentTurnMs);
     playerTimes.textContent = `Total ${times.total} · Turn ${times.part}`;
+  }
+
+  function renderSharedTimers(snap: Snapshot) {
     sharedTimerButtons.forEach(({ button, times }, i) => {
       const inPlay = snap.sharedTimerInPlay === i;
       const running = inPlay && snap.state === "shared-timer";
@@ -260,7 +258,6 @@ export function mountGameScreen(
       times.hidden = !showTimes;
       times.textContent = sharedTimerTimes(snap.sharedTimers[i], inPlay, sharedTimerButtons.length);
     });
-    pauseButton.textContent = snap.state === "paused" ? "Resume" : "Pause";
   }
 
   // Closing or hiding the app pauses the Game at that moment, so time while it is closed is Paused time.
