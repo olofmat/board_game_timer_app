@@ -14,8 +14,10 @@ import {
   type PlayerSetup,
   pressSharedTimer,
   resume,
+  selectPlayer,
   setupProblem,
   snapshot,
+  swapPlayers,
   swipe,
   type SwipeDirection,
   tap,
@@ -642,8 +644,8 @@ describe("End game", () => {
     });
   });
 
-  it("keeps the Game's setup for Play again: same Players, Colors, Turn order and Shared timers", () => {
-    const setup: GameSetup = { players: PLAYERS, sharedTimers: ["fight"] };
+  it("keeps the Game's setup for Play again: same Players, Colors, Turn order, Shared timers and mode", () => {
+    const setup: GameSetup = { players: PLAYERS, sharedTimers: ["fight"], goa2: false };
     let step = swipeAndHandOver(tap(createGame(setup, 0), 0), "next", 5_000);
     step = swipeAndHandOver(step.game, "next", step.now + 9_000);
     expect(endGame(step.game, step.now + 1_000).setup).toEqual(setup);
@@ -688,5 +690,83 @@ describe("engine state", () => {
     const restored = JSON.parse(JSON.stringify(game)) as GameState;
     expect(snapshot(restored, 60_000)).toEqual(snapshot(game, 60_000));
     expect(snapshot(restored, 60_000).sharedTimers[0].timeMs).toBe(58_000);
+  });
+});
+
+describe("GOA2 mode", () => {
+  const GOA2: GameSetup = { players: PLAYERS, sharedTimers: ["fight"], goa2: true };
+
+  it("opens paused with no Player's Turn going on, and Play again keeps the mode", () => {
+    const game = createGame(GOA2, 0);
+    expect(game.goa2).toBe(true);
+    const snap = snapshot(game, 1_000);
+    expect(snap.state).toBe("paused");
+    expect(snap.currentHasTurn).toBe(false);
+    expect(endGame(game, 1_000).setup.goa2).toBe(true);
+    expect(endGame(createGame(GAME, 0), 0).setup.goa2).toBe(false);
+  });
+
+  it("tapping a Player's Tile starts them at once, in any order, each switch a new Turn", () => {
+    let game = selectPlayer(createGame(GOA2, 0), 2, 0);
+    game = selectPlayer(game, 0, 5_000);
+    game = selectPlayer(game, 2, 7_000);
+    const snap = snapshot(game, 10_000);
+    expect(snap.state).toBe("running");
+    expect(snap.currentIndex).toBe(2);
+    expect(snap.currentHasTurn).toBe(true);
+    expect(snap.players.map((p) => [p.timeMs, p.turns])).toEqual([
+      [2_000, 1],
+      [0, 0],
+      [8_000, 2],
+    ]);
+    expect(snap.currentTurnMs).toBe(3_000);
+    expect(snap.swipingMs).toBe(0);
+    expect(snap.gameMs).toBe(10_000);
+  });
+
+  it("tapping the running Player pauses, and tapping them again resumes the same Turn", () => {
+    let game = selectPlayer(createGame(GOA2, 0), 1, 0);
+    game = selectPlayer(game, 1, 4_000);
+    expect(snapshot(game, 9_000).state).toBe("paused");
+    game = selectPlayer(game, 1, 9_000);
+    const snap = snapshot(game, 10_000);
+    expect(snap.state).toBe("running");
+    expect(snap.players[1]).toMatchObject({ timeMs: 5_000, turns: 1 });
+    expect(snap.currentTurnMs).toBe(5_000);
+    expect(snap.pausedMs).toBe(5_000);
+  });
+
+  it("tapping someone else while paused starts them", () => {
+    let game = selectPlayer(createGame(GOA2, 0), 0, 0);
+    game = pause(game, 2_000);
+    game = selectPlayer(game, 1, 3_000);
+    const snap = snapshot(game, 4_000);
+    expect(snap.state).toBe("running");
+    expect(snap.players[1]).toMatchObject({ timeMs: 1_000, turns: 1 });
+  });
+
+  it("tapping a Tile during a Shared timer ends it and starts that Player, even the interrupted one, as a new Turn", () => {
+    let game = selectPlayer(createGame(GOA2, 0), 0, 0);
+    game = pressSharedTimer(game, 0, 2_000);
+    expect(snapshot(game, 2_000).currentIndex).toBe(0);
+    game = selectPlayer(game, 0, 5_000);
+    const snap = snapshot(game, 6_000);
+    expect(snap.state).toBe("running");
+    expect(snap.sharedTimerInPlay).toBeNull();
+    expect(snap.sharedTimers[0].timeMs).toBe(3_000);
+    expect(snap.players[0]).toMatchObject({ timeMs: 3_000, turns: 2 });
+  });
+
+  it("swapping two Tiles keeps what runs running, for the same Player", () => {
+    let game = selectPlayer(createGame(GOA2, 0), 0, 0);
+    game = swapPlayers(game, 0, 2);
+    const snap = snapshot(game, 3_000);
+    expect(snap.players.map((p) => p.name)).toEqual(["Cleo", "Bo", "Anna"]);
+    expect(snap.currentPlayer).toMatchObject({ name: "Anna", timeMs: 3_000, turns: 1 });
+    expect(snap.currentIndex).toBe(2);
+    expect(snap.currentTurnMs).toBe(3_000);
+    // Tapping Anna in her new place pauses her own Turn.
+    expect(snapshot(selectPlayer(game, 2, 3_000), 3_000).state).toBe("paused");
+    expect(endGame(game, 3_000).setup.players.map((p) => p.name)).toEqual(["Cleo", "Bo", "Anna"]);
   });
 });

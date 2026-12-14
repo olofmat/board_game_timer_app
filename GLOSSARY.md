@@ -63,5 +63,12 @@ _Avoid_: Total time (ambiguous with a Player's total)
 **Show times**:
 A setting, off by default and remembered between Games, that shows clocks during a Game: the Current player's total and current Turn time, and each Shared timer's total (plus its current Stretch with 1–2 Shared timers). Off, only names are shown.
 
+**GOA2 mode**:
+A per-Game choice on New game (remembered for the next New game, kept by Play again) where the Player area is a grid of Tiles instead of one Current player. Tapping a Tile starts that Player's clock at once, with no Activation delay, as a new Turn; tapping the Player whose Turn is going on pauses or resumes it. Tapping a Tile during a Shared timer ends it. The Game opens paused with no Tile lit. There is no Change order: Players are fixed for the Game.
+_Avoid_: Tap mode, grid mode
+
+**Tile**:
+One Player's square in GOA2 mode, filled with their Color while their Turn runs or is paused, tinted dark otherwise, and outlined while a Shared timer runs that will return to them. Tiles keep their places, in the Turn order from New game; holding a Tile for half a second and dropping it on another swaps the two (the Turn order changes, nothing else).
+
 **Summary**:
 The screen after End game listing each Player's total time, Turns and average Turn length, slowest first, followed by Shared timers, Swiping time, Paused time and Game time.

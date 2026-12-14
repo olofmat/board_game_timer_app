@@ -14,6 +14,13 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "1.2.0",
+    changes: [
+      "New: GOA2 mode, a checkbox on New game. Every Player gets a tile, and you tap whoever plays next instead of swiping. Tap the one playing to pause.",
+      "In GOA2 mode, hold a tile for half a second and drop it on another to swap their places.",
+    ],
+  },
+  {
     version: "1.1.0",
     changes: [
       "You can start a Game with just one Player, to time yourself playing alone. Switch between your own clock and the Shared timers.",
